@@ -1,0 +1,974 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Transcriber</title>
+    <link rel="icon" href="data:,">
+    <style>
+        body { font-family: sans-serif; padding: 20px; max-width: 600px; margin: auto; }
+        #result { margin-top: 20px; padding: 10px; border: 1px solid #ddd; min-height: 50px; background: #f9f9f9; }
+    </style>
+</head>
+
+<body>
+
+<!-- ADD THIS before or after your .app-container -->
+<details style="margin: 20px; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
+    <summary style="cursor: pointer; font-weight: bold;">⚙️ Configuration Settings</summary>
+    <div id="settingsArea" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 10px;">
+        <div>
+            <label><b>Groq API Key:</b></label><br>
+            <input type="password" id="groqKey" placeholder="gsk_..." style="width: 100%;"><br><br>
+            
+            <label><b>Live Context (chars):</b></label><br>
+            <input type="number" id="liveWindow" style="width: 100%;"><br><br>
+            
+            <label><b>Detail Context (chars):</b></label><br>
+            <input type="number" id="detailWindow" style="width: 100%;">
+        </div>
+        <div>
+            <label><b>Live Suggestion Prompt:</b></label><br>
+            <textarea id="livePrompt" rows="3" style="width: 100%;"></textarea><br><br>
+            
+            <label><b>Detailed Answer Prompt:</b></label><br>
+            <textarea id="detailPrompt" rows="3" style="width: 100%;"></textarea>
+        </div>
+        <div style="grid-column: span 2;">
+			<button onclick="saveAllSettings()" style="background: #28a745; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer;">
+                Save All Configuration
+            </button>
+            <button onclick="resetDefaults()" style="background: #6c757d; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; margin-left: 10px;">
+				Reset to TwinMind Defaults
+			</button>
+
+            <span id="saveStatus" style="margin-left: 10px; color: green;"></span>
+        </div>
+    </div>
+</details>
+
+
+
+<div class="app-container">
+    <!-- Left Column: Transcript -->
+    <div class="column">
+        <h2>Transcript</h2>
+        <button id="recordBtn">Start Recording</button>
+        <div id="result" class="scroll-area">Transcription will appear here...</div>
+    </div>
+
+    <!-- Middle Column: Suggestions -->
+    <div class="column">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h2>Live Suggestions</h2>
+            <button id="manualRefreshBtn">🔄 Refresh</button>
+        </div>
+        <div id="llmResponse" class="scroll-area">Suggestions appear here...</div>
+    </div>
+
+    <!-- Right Column: Chat -->
+	<!--
+    <div class="column">
+        <h2>Deep Dive Chat</h2>
+        <div id="chatHistory" class="scroll-area"></div>
+        <div class="chat-input-wrapper">
+            <input type="text" id="chatInput" placeholder="Type a message...">
+            <button id="sendChatBtn">Send</button>
+        </div>
+       
+        <button id="exportBtn" style="width:100%; margin-top:10px;">Export Session</button>
+    </div>
+	-->
+	
+	<div class="column">
+    <h2>Deep Dive Chat</h2>
+    <div id="chatHistory" class="scroll-area"></div>
+    
+    <!-- This div stays pinned at the bottom -->
+    <div class="controls">
+        <div class="chat-input-wrapper" style="display:flex; gap:5px; margin-bottom:8px;">
+            <input type="text" id="chatInput" style="flex:1;">
+            <button id="sendChatBtn">Send</button>
+        </div>
+        <button id="exportBtn" style="width:100%;">Export Session</button>
+    </div>
+	
+</div>
+
+	
+	
+</div>
+
+<!--
+<style>
+
+    body { font-family: sans-serif; margin: 0; padding: 0; height: 100vh; overflow: hidden; }
+    
+	
+    .app-container {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr; /
+        gap: 20px;
+        height: 100vh;
+        padding: 20px;
+        box-sizing: border-box;
+        background: #f4f7f6;
+    }
+
+    .column {
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        border: 1px solid #e0e0e0;
+    }
+
+    h2 { font-size: 1.2rem; margin-top: 0; color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+
+    .scroll-area {
+        flex-grow: 1;
+        overflow-y: auto;
+        margin-top: 10px;
+        padding-right: 10px;
+        font-size: 0.95rem;
+        line-height: 1.5;
+    }
+
+    .chat-input-wrapper { display: flex; gap: 10px; margin-top: 15px; }
+    #chatInput { flex-grow: 1; padding: 10px; border: 1px solid #ddd; border-radius: 4px; }
+  
+    #recordBtn { padding: 10px; cursor: pointer; border-radius: 6px; border: none; font-weight: bold; }
+    #recordBtn.recording { background: #ff4d4d; color: white; animation: pulse 1.5s infinite; }
+	
+	
+	
+	
+</style>
+-->
+
+<style>
+    /* 1. Global Reset */
+    body {
+        margin: 0;
+        padding: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column; /* Stack settings above columns */
+        overflow: hidden; /* Prevent page-wide bouncing */
+        font-family: sans-serif;
+        background: #f4f7f6;
+    }
+
+    /* 2. Top-Level Settings area (Header) */
+    details {
+        background: white;
+        border-bottom: 1px solid #ddd;
+        z-index: 10;
+        flex-shrink: 0; /* Prevents header from collapsing */
+    }
+
+    /* 3. The 3-Column Grid */
+    .app-container {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 15px;
+        padding: 15px;
+        flex-grow: 1; /* Fills remaining height after settings */
+        min-height: 0; /* KEY: Prevents grid from expanding past viewport */
+        box-sizing: border-box;
+    }
+
+    /* 4. Column Sizing */
+    .column {
+        background: white;
+        border-radius: 12px;
+        padding: 15px;
+        display: flex;
+        flex-direction: column;
+        min-height: 0; /* KEY: Forces children to scroll instead of growing column */
+        border: 1px solid #e0e0e0;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    /* 5. Scrollable Content Area */
+    .scroll-area {
+        flex: 1; /* Fills space between title and buttons */
+        overflow-y: auto; /* Adds the scrollbar here only */
+        margin: 10px 0;
+        padding-right: 5px;
+        scrollbar-gutter: stable; /* Prevents layout shift */
+    }
+
+    /* 6. Pinned Controls (Always visible at bottom of column) */
+    .controls {
+        flex-shrink: 0;
+        padding-top: 10px;
+        border-top: 1px solid #eee;
+    }
+</style>
+
+
+    <script>
+
+let globalMediaRecorder; // Add this at the top with your other lets
+
+
+let transcriptHistory = []; // Array of { time: string, text: string }
+let suggestionHistory = []; // Array of { time: string, batch: string[] }
+let fullChatHistory = [];   // Array of { time: string, role: string, text: string }
+
+let link1 = "https://transcript-app.skropff.workers.dev";
+
+
+function resetDefaults() {
+    if (confirm("Reset all prompts and windows to TwinMind's optimized defaults?")) {
+        // Clear only the config items from localStorage
+        Object.keys(DEFAULTS).forEach(key => {
+            localStorage.removeItem(`config_${key}`);
+        });
+        // Reload page to trigger window.onload with the new DEFAULTS
+        location.reload();
+    }
+}
+
+
+// Load the key on page startup
+window.onload = () => {
+    const savedKey = localStorage.getItem('user_groq_key');
+    if (savedKey) document.getElementById('groqKey').value = savedKey;
+};
+
+
+function scrollToLatest(elementId) {
+    const el = document.getElementById(elementId);
+    if (el) {
+        el.scrollTop = el.scrollHeight;
+    }
+}
+
+function saveApiKey() {
+    const key = document.getElementById('groqKey').value.trim();
+    if (key) {
+        localStorage.setItem('user_groq_key', key);
+        document.getElementById('saveStatus').innerText = "Saved!";
+        setTimeout(() => document.getElementById('saveStatus').innerText = "", 2000);
+    }
+}
+
+/*
+function getStoredKey() {
+    const key = localStorage.getItem('user_groq_key');
+    if (!key) {
+        alert("Please enter your Groq API Key in Settings first.");
+        return null;
+    }
+    return key;
+}
+*/
+
+function getStoredKey() {
+    // This matches the "config_key" format used in your saveAllSettings() function
+    const key = localStorage.getItem('config_groqKey'); 
+    if (!key) {
+        alert("Please enter your Groq API Key in Settings first.");
+        return null;
+    }
+    return key;
+}
+
+
+
+const recordBtn = document.getElementById('recordBtn');
+const resultDiv = document.getElementById('result');
+
+
+let isRecording = false;
+
+
+async function startRecordingCycle() {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    
+    const recordNextChunk = () => {
+        if (!isRecording) return;
+
+        globalMediaRecorder = new MediaRecorder(stream);
+        const chunks = [];
+
+        globalMediaRecorder.ondataavailable = (e) => chunks.push(e.data);
+        
+        globalMediaRecorder.onstop = async () => {
+            const blob = new Blob(chunks, { type: 'audio/webm' }); 
+            if (blob.size > 0) await sendToWorker(blob);
+
+            // RESTART LOGIC: Immediately start the next chunk 
+            // if we are still in "recording" mode.
+            if (isRecording) {
+                recordNextChunk();
+            } else {
+                stream.getTracks().forEach(track => track.stop());
+            }
+        };
+
+        globalMediaRecorder.start();
+
+        // Auto-stop every 30 seconds to send a chunk
+        setTimeout(() => {
+            // Only stop if the recorder is still active
+            if (isRecording && globalMediaRecorder.state === "recording") {
+                globalMediaRecorder.stop();
+            }
+        }, 30000); 
+    };
+
+    recordNextChunk();
+}
+
+
+
+
+recordBtn.onclick = async () => {
+    if (!isRecording) {
+        isRecording = true;
+        recordBtn.innerText = "Stop Recording";
+        recordBtn.style.background = "red";
+        //resultDiv.innerText = ""; 
+        await startRecordingCycle();
+    } else {
+        isRecording = false;
+        recordBtn.innerText = "Start Recording";
+        recordBtn.style.background = "";
+    }
+};
+
+/*
+async function sendToWorker(blob) {
+    try {
+        const response = await fetch('http://localhost:8787', {
+            method: 'POST',
+            body: await blob.arrayBuffer()
+        });
+        const text = await response.text();
+        if (text.trim()) {
+            resultDiv.innerText += " " + text;
+        }
+    } catch (err) {
+        console.error("Worker error:", err);
+    }
+}
+*/
+
+
+/*
+async function sendToWorker(blob) {
+    const reader = new FileReader();
+    reader.readAsDataURL(blob);
+    reader.onloadend = async () => {
+        const base64Audio = reader.result.split(',')[1];
+
+        try {
+            // 1. Get transcription for the 3-second chunk
+            const transcribeRes = await fetch('http://localhost:8787', {
+                method: 'POST',
+                body: JSON.stringify({ type: "transcribe", content: base64Audio })
+            });
+            const transData = await transcribeRes.json();
+            
+            if (transData.text) {
+                fullTranscript += " " + transData.text;
+                resultDiv.innerText = fullTranscript;
+
+                // 2. Feed the full transcript so far to GPT-OSS 120B
+                const chatRes = await fetch('http://localhost:8787', {
+                    method: 'POST',
+                    body: JSON.stringify({ type: "chat", content: fullTranscript })
+                });
+                const chatData = await chatRes.json();
+                
+                // Display the LLM response (e.g., in a separate div)
+                document.getElementById('llmResponse').innerText = chatData.response;
+            }
+        } catch (err) {
+            console.error("Pipeline error:", err);
+        }
+    };
+}
+*/
+
+
+/*
+async function sendToWorker(blob) {
+    const reader = new FileReader();
+    reader.readAsDataURL(blob);
+    reader.onloadend = async () => {
+        const base64Audio = reader.result.split(',')[1];
+
+        try {
+            // 1. Always get transcription for the 3-second chunk
+            const transcribeRes = await fetch('http://localhost:8787', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: "transcribe", content: base64Audio })
+            });
+            const transData = await transcribeRes.json();
+            
+            if (transData.text && transData.text.trim()) {
+                fullTranscript += " " + transData.text;
+                resultDiv.innerText = fullTranscript;
+
+                // 2. Check if 25 seconds (25000 milliseconds) have passed
+                const currentTime = Date.now();
+                if (currentTime - lastChatTime >= 25000) {
+                    console.log("25 seconds passed. Updating LLM...");
+                    
+                    const chatRes = await fetch('http://localhost:8787', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ type: "chat", content: fullTranscript })
+                    });
+                    const chatData = await chatRes.json();
+                    
+                    if (chatData.response) {
+                        document.getElementById('llmResponse').innerText = chatData.response;
+                    }
+                    
+                    // Update the timestamp to the current time
+                    lastChatTime = currentTime;
+                }
+            }
+        } catch (err) {
+            console.error("Pipeline error:", err);
+        }
+    };
+}
+*/
+
+let fullTranscript = "";
+let lastChatTime = 0;
+
+async function sendToWorker(blob) {
+    const reader = new FileReader();
+    reader.readAsDataURL(blob);
+    
+    reader.onloadend = async () => {
+        // 1. Prepare audio data
+        const base64Audio = reader.result.includes(',') ? reader.result.split(',')[1] : reader.result;
+        
+        try {
+            const apiKey = getStoredKey();
+            if (!apiKey) return;
+            
+            // 2. Transcribe
+            const transcribeRes = await fetch(link1, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: "transcribe", content: base64Audio, apiKey: apiKey })
+            });
+            
+            const transData = await transcribeRes.json(); // transData is now defined
+            
+            if (transData.text && transData.text.trim()) {
+                // 3. Update Transcript & Export History
+                fullTranscript += " " + transData.text;
+                document.getElementById('result').innerText = fullTranscript;
+				
+				// Add this inside sendToWorker and getDetailedAnswer after appending text
+//const scrollArea = document.getElementById('result'); // or 'chatHistory'
+//scrollArea.scrollTop = scrollArea.scrollHeight;
+
+			scrollToLatest('result');
+
+                
+                // Track for the required export feature
+                if (typeof transcriptHistory !== 'undefined') {
+                    transcriptHistory.push({ time: new Date().toLocaleTimeString(), text: transData.text });
+                }
+
+                // 4. Handle Suggestions (Every 25 seconds)
+                const currentTime = Date.now();
+                const windowSize = parseInt(getConfig('liveWindow')) || 3000;
+                const liveCtx = fullTranscript.slice(-windowSize);
+                
+                if (currentTime - lastChatTime >= 25000) {
+                    const chatRes = await fetch(link1, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            type: "chat", 
+                            apiKey: getConfig('groqKey'),
+                            systemPrompt: getConfig('livePrompt'),
+                            content: liveCtx 
+                        })
+                    });
+                    
+                    const chatData = await chatRes.json();
+                    if (chatData && chatData.response) {
+                        displaySuggestions(chatData.response);
+                    }
+                    lastChatTime = currentTime;
+                }
+            }
+        } catch (err) {
+            console.error("Pipeline error:", err);
+        }
+    };
+}
+
+/*
+function displaySuggestions(response) {
+    const llmDiv = document.getElementById('llmResponse');
+    const batch = document.createElement('div');
+    batch.className = "suggestion-batch";
+    batch.style.marginBottom = "20px";
+    batch.innerHTML = `<small style="color:gray;">Suggestions (${new Date().toLocaleTimeString()}):</small>`;
+
+    // Split response into individual suggestions
+    const rawSuggestions = response.split(/\d\.\s+/).filter(s => s.trim().length > 10);
+
+    rawSuggestions.slice(0, 3).forEach(raw => {
+        const [preview, detail] = raw.includes('|') ? raw.split('|') : [raw, "Click for more details"];
+        
+        const card = document.createElement('div');
+        card.style.cssText = `
+            background: white; border: 2px solid #e0e6ed; border-radius: 10px;
+            padding: 12px; margin: 8px 0; cursor: pointer; transition: transform 0.1s;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        `;
+        
+        // The "Value Preview" that stands alone
+        card.innerHTML = `
+            <div style="font-weight: bold; color: #2c3e50; font-size: 0.95em;">
+                ${preview.replace('PREVIEW:', '').trim()}
+            </div>
+            <div style="font-size: 0.8em; color: #007bff; margin-top: 5px;">
+                + Click to expand deep dive
+            </div>
+        `;
+
+        card.onmouseover = () => card.style.transform = "scale(1.02)";
+        card.onmouseout = () => card.style.transform = "scale(1)";
+        
+        // Clicking sends the 'detail' to the Deep Dive column
+        card.onclick = () => getDetailedAnswer(detail.replace('DETAIL:', '').trim());
+        
+        batch.appendChild(card);
+    });
+
+    llmDiv.prepend(batch);
+}
+*/
+
+function displaySuggestions(response) {
+    const llmDiv = document.getElementById('llmResponse');
+    const timestamp = new Date().toLocaleTimeString();
+    
+    // 1. Clean response of markdown and split into distinct lines
+    const lines = response.replace(/\*\*/g, '').split('\n')
+        .map(l => l.trim())
+        .filter(l => l.length > 15);
+
+    // 2. Filter out generic category headers so the cards start with VALUE
+    const genericHeaders = ["thoughtful question", "fact-check", "talking point", "suggestion", "question", "fact"];
+    const contentLines = lines.filter(line => {
+        const lower = line.toLowerCase().replace(/[:\-\s]+$/, '');
+        return !genericHeaders.includes(lower);
+    });
+
+    const currentBatchSuggestions = [];
+    const batchContainer = document.createElement('div');
+    batchContainer.style.marginBottom = "24px";
+    batchContainer.innerHTML = `<small style="color:#888; font-weight:bold;">Batch: ${timestamp}</small>`;
+
+    // 3. Process each valid line into a Card
+    contentLines.slice(0, 3).forEach(fullText => {
+        // CLEANUP: Strip leading dashes, quotes, and bullet points
+        let cleanText = fullText.replace(/^[-\s—:•*"']+|["']+$/g, '').trim();
+
+        // MANUALLY SEPARATE PREVIEW FROM DETAIL
+        // Find the first sentence ending
+        const match = cleanText.match(/^.*?[.!?](?:\s|$)/);
+        let firstSentence = match ? match[0].trim() : cleanText;
+
+        // Ensure the preview is a "short, useful preview" (Max 70 chars)
+        let previewText = firstSentence.length > 70 
+            ? firstSentence.substring(0, 67) + "..." 
+            : firstSentence;
+
+        currentBatchSuggestions.push({ preview: previewText, detail: fullText });
+
+        const card = document.createElement('div');
+        card.style.cssText = `
+            background: white; border: 1px solid #d1d9e0; border-radius: 12px;
+            padding: 15px; margin: 10px 0; cursor: pointer; text-align: left;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.06); transition: all 0.2s;
+        `;
+        
+        // Hover effect for UX Polish
+        card.onmouseover = () => { card.style.borderColor = "#007bff"; card.style.transform = "translateY(-2px)"; };
+        card.onmouseout = () => { card.style.borderColor = "#d1d9e0"; card.style.transform = "translateY(0)"; };
+
+        card.innerHTML = `
+            <div style="font-weight:700; color:#1a202c; font-size:0.95em; line-height:1.4;">
+                ${previewText}
+            </div>
+            <div style="font-size:0.85em; color:#007bff; margin-top:8px; font-weight:600;">
+                → Click for Deep Dive Analysis
+            </div>
+        `;
+
+        // Pass the FULL text to the deep dive chat
+        card.onclick = () => getDetailedAnswer(fullText);
+        batchContainer.appendChild(card);
+    });
+
+    if (currentBatchSuggestions.length > 0) {
+        suggestionHistory.push({ time: timestamp, suggestions: currentBatchSuggestions });
+        llmDiv.prepend(batchContainer);
+		scrollToLatest('llmResponse'); // <--- ADD THIS HERE
+    }
+}
+
+
+
+/*
+async function getDetailedAnswer(text) {
+fullChatHistory.push({ time: new Date().toLocaleTimeString(), role: "User", text: text });
+    const chatHistory = document.getElementById('chatHistory');
+    chatHistory.innerHTML += `<div class="user-msg"><strong>Selected:</strong> ${text}</div>`;
+    chatHistory.scrollTop = chatHistory.scrollHeight;
+
+    try {
+		const apiKey = getStoredKey();
+if (!apiKey) return;
+
+        const res = await fetch('http://localhost:8787', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+			
+                type: "chat", 
+                content: `CONTEXT: ${fullTranscript}\n\nUSER SELECTED: ${text}\n\nINSTRUCTION: Provide a detailed answer based on context.`,
+				apiKey: apiKey
+			
+				type: "chat", 
+        apiKey: getConfig('groqKey'),
+        systemPrompt: getConfig('detailPrompt'),
+        content: `CONTEXT: ${detailCtx}\n\nUSER SELECTED: ${suggestionText}` 
+            })
+        });
+        const data = await res.json();
+        chatHistory.innerHTML += `<div class="ai-msg"><strong>Deep Dive:</strong> ${data.response}</div>`;
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+		fullChatHistory.push({ time: new Date().toLocaleTimeString(), role: "AI", text: data.response });
+    } catch (err) {
+        console.error("Detail error:", err);
+    }
+}
+*/
+
+/*
+
+async function getDetailedAnswer(text) {
+    const chatHistory = document.getElementById('chatHistory');
+    chatHistory.innerHTML += `<div class="user-msg"><strong>Selected:</strong> ${text}</div>`;
+    chatHistory.scrollTop = chatHistory.scrollHeight;
+
+    try {
+        const apiKey = getConfig('groqKey'); // Use your helper to get the key
+        if (!apiKey) {
+            alert("Please save your Groq API Key in settings first.");
+            return;
+        }
+
+        // FIX: Define detailCtx by slicing the transcript based on your settings
+        const windowSize = parseInt(getConfig('detailWindow')) || 12000;
+        const detailCtx = fullTranscript.slice(-windowSize);
+
+        const res = await fetch('http://localhost:8787', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                type: "chat", 
+                apiKey: apiKey,
+                systemPrompt: getConfig('detailPrompt'),
+                // FIX: Use detailCtx and the 'text' parameter passed into the function
+                content: `CONTEXT: ${detailCtx}\n\nUSER SELECTED: ${text}` 
+            })
+        });
+
+        const data = await res.json();
+        chatHistory.innerHTML += `<div class="ai-msg"><strong>Deep Dive:</strong> ${data.response}</div>`;
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+    } catch (err) {
+        console.error("Detail error:", err);
+    }
+}
+
+*/
+
+
+async function getDetailedAnswer(detailText) {
+    const chatHistoryDiv = document.getElementById('chatHistory');
+    const userTime = new Date().toLocaleTimeString();
+    
+    // 1. Log the selection to export history
+    fullChatHistory.push({ time: userTime, role: "user", text: detailText });
+
+    // 2. UI: Immediately show the "More Useful Details" from the card
+    // We style this slightly differently to show it was the context for the deep dive
+    chatHistoryDiv.innerHTML += `
+        <div class="user-msg" style="margin-bottom:15px; border-left: 4px solid #007bff; padding-left: 10px; background: #f8f9fa; padding: 10px; border-radius: 4px;">
+            <strong style="color: #007bff;">Selected Suggestion:</strong><br>
+            ${detailText} 
+            <div style="font-size: 0.75em; color: gray; margin-top: 5px;">${userTime}</div>
+        </div>`;
+    
+    chatHistoryDiv.scrollTop = chatHistoryDiv.scrollHeight;
+
+    try {
+        const apiKey = getConfig('groqKey');
+        if (!apiKey) return;
+
+        // 3. Get the larger context window for the Deep Dive
+        const windowSize = parseInt(getConfig('detailWindow')) || 12000;
+        const detailCtx = fullTranscript.slice(-windowSize);
+
+        // 4. Fetch the long-form analysis from the Worker
+        const res = await fetch(link1, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                type: "chat", 
+                apiKey: apiKey,
+                systemPrompt: getConfig('detailPrompt'),
+                content: `CONTEXT FROM TRANSCRIPT: ${detailCtx}\n\nUSER SELECTED THIS SPECIFIC POINT: ${detailText}\n\nINSTRUCTION: Provide a comprehensive, direct deep-dive answer.` 
+            })
+        });
+
+        const data = await res.json();
+        const aiTime = new Date().toLocaleTimeString();
+
+        if (data.response) {
+            // 5. Log and Display the AI Deep Dive
+            fullChatHistory.push({ time: aiTime, role: "ai", text: data.response });
+            chatHistoryDiv.innerHTML += `
+                <div class="ai-msg" style="margin-bottom:20px; background:#eef; padding:12px; border-radius:8px; border: 1px solid #d1d1f0;">
+                    <strong>Deep Dive Analysis:</strong><br>
+                    <div style="margin-top: 8px; line-height: 1.5;">${data.response}</div>
+                    <div style="font-size: 0.75em; color: gray; margin-top: 10px;">${aiTime}</div>
+                </div>`;
+            //chatHistoryDiv.scrollTop = chatHistoryDiv.scrollHeight;
+			 scrollToLatest('chatHistory');
+        }
+
+    } catch (err) {
+        console.error("Detail error:", err);
+        chatHistoryDiv.innerHTML += `<div style="color:red; margin-bottom:10px;">Error generating deep dive: ${err.message}</div>`;
+    }
+}
+
+
+
+// Global Chat Listeners
+document.getElementById('sendChatBtn').onclick = () => {
+    const input = document.getElementById('chatInput');
+    if (input.value.trim()) {
+        getDetailedAnswer(input.value);
+        input.value = "";
+    }
+};
+
+/*
+const DEFAULTS = {
+    groqKey: "",
+    liveWindow: 3000,
+    detailWindow: 12000,
+    livePrompt: "Act as a real-time conversation assistant. Based on the transcript, provide exactly 3 distinct suggestions.
+STRICT FORMATTING RULES:
+Start each suggestion with the word 'PREVIEW:'
+Use a pipe character '|' to separate the preview from the detail.
+Each suggestion must be on its own new line.
+Do not include any introductory or concluding text.
+EXAMPLE:
+PREVIEW: This is the short insight | DETAIL: This is the deep explanation" , // "Act as a real-time conversation assistant. Based on the transcript, provide exactly 3 distinct suggestions. Each suggestion MUST be on a new line and follow this exact format: 'PREVIEW: [Actionable insight] | DETAIL: [Deep dive context]'. Do not use bolding, bullet points, or introductory text. PREVIEW must be useful alone."
+  // "Act as a real-time conversation assistant. Based on the transcript, provide 3 distinct suggestions. Each suggestion MUST follow this format: 'PREVIEW: [A one-sentence, high-value insight or fact-check] | DETAIL: [A deeper explanation or follow-up question]'. The PREVIEW must deliver value immediately even if the user doesn't click. Mix types: fact-check, question, or talking point."
+ // , "Act as a real-time conversation assistant. Based on the recent transcript, provide 3 distinct suggestions: one thoughtful question to ask, one fact-check of a statement made, and one interesting talking point. Be brief.",
+    detailPrompt: "You are an expert analyst. The user has selected a specific point from a conversation. Provide a detailed, long-form explanation, deep-dive, or comprehensive answer using the full transcript provided as context."
+};
+*/
+
+const DEFAULTS = {
+    groqKey: "",
+    liveWindow: 3000, 
+    detailWindow: 12000,
+    // THE LIVE PROMPT: Forces AI to give raw content without labels or pipes
+    livePrompt: `You are the TwinMind AI Sidekick. Your goal is to provide PROACTIVE assistance based on the live transcript. 
+
+OUTPUT: Provide exactly 3 distinct suggestions, each on a NEW LINE.
+
+TYPES OF SUGGESTIONS:
+- Proactive Answer: If a question was asked or a problem mentioned, solve it immediately.
+- Fact-Check: Verify any data, dates, or claims made in the transcript.
+- Next Step: Identify an unstated but logical follow-up action or talking point.
+- Clarification: Simplify complex jargon or ambiguous statements.
+
+STRICT RULES:
+1. NO LABELS: Do not use prefixes like 'Fact-check:' or 'Suggestion:'.
+2. VALUE-FIRST PREVIEW: Ensure the first 60 characters contain the most important fact or insight.
+3. NO FORMATTING: No bolding (**), bullet points (-), or numbering.
+4. BE CONCISE: Each suggestion must be exactly one informative paragraph.
+5. If context is missing, suggest 3 questions to move the conversation forward.`,
+detailPrompt: `You are an expert analyst for TwinMind. 
+TASK: Using the provided context of the entire conversation, provide a comprehensive deep-dive into the specific suggestion selected by the user.
+
+RULES:
+- Connect the dots: Link this point to earlier statements or themes in the transcript.
+- Be authoritative: Provide facts, logical reasoning, and specific actionable advice.
+- No AI fluff: Do not use disclaimers like "As an AI..." or "Based on the text...". Start with the analysis.
+- Professional Tone: Be concise but thorough. Focus on delivering maximum value to a busy professional.`
+};
+
+
+
+
+// Initialization
+window.onload = () => {
+    Object.keys(DEFAULTS).forEach(key => {
+        const input = document.getElementById(key);
+        if (input) {
+            // Priority: Stored Value > New Hardcoded Default
+            const savedValue = localStorage.getItem(`config_${key}`);
+            input.value = savedValue !== null ? savedValue : DEFAULTS[key];
+        }
+    });
+};
+
+
+function saveAllSettings() {
+    Object.keys(DEFAULTS).forEach(key => {
+        const value = document.getElementById(key).value;
+        localStorage.setItem(`config_${key}`, value);
+    });
+    document.getElementById('saveStatus').innerText = "Settings Saved Successfully!";
+    setTimeout(() => document.getElementById('saveStatus').innerText = "", 3000);
+}
+
+// Utility to get current config for API calls
+function getConfig(key) {
+    return localStorage.getItem(`config_${key}`) || DEFAULTS[key];
+}
+
+/*
+
+document.getElementById('exportBtn').onclick = () => {
+    const exportData = {
+        sessionDate: new Date().toLocaleString(),
+        transcript: transcriptHistory,
+        suggestionBatches: suggestionHistory,
+        chat: fullChatHistory
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    
+    a.href = url;
+    a.download = `twinmind-session-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+};
+
+*/
+
+document.getElementById('exportBtn').onclick = () => {
+    const exportData = {
+        sessionDate: new Date().toLocaleString(),
+        transcript: transcriptHistory, // Already updated in sendToWorker
+        suggestionBatches: suggestionHistory, // Now contains time + 3 suggestions
+        chat: fullChatHistory // Now contains roles + text + timestamps
+    };
+
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `twinmind-session-${Date.now()}.json`;
+    a.click();
+};
+
+document.getElementById('manualRefreshBtn').onclick = async () => {
+    const btn = document.getElementById('manualRefreshBtn');
+    const originalText = btn.innerText;
+    const apiKey = getConfig('groqKey');
+
+    // Basic Validation
+    if (!apiKey) {
+        alert("Please add your API key first!");
+        return;
+    }
+    if (!isRecording) {
+        alert("Recording must be active to refresh the transcript.");
+        return;
+    }
+
+    btn.innerText = "Syncing Transcript...";
+    btn.disabled = true;
+
+    try {
+        // 1. FORCE THE TRANSCRIPT TO UPDATE
+        // Stopping the recorder triggers the 'onstop' event in startRecordingCycle,
+        // which sends the audio to the worker and starts the NEXT recorder automatically.
+        if (globalMediaRecorder && globalMediaRecorder.state === "recording") {
+            globalMediaRecorder.stop();
+            
+            // Give the 'transcribe' fetch a moment to complete and update 'fullTranscript'
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+
+        if (!fullTranscript.trim()) {
+            btn.innerText = originalText;
+            btn.disabled = false;
+            alert("Waiting for more audio context...");
+            return;
+        }
+
+        // 2. FETCH FRESH SUGGESTIONS
+        btn.innerText = "Generating Insights...";
+        const windowSize = parseInt(getConfig('liveWindow')) || 3000;
+        const liveCtx = fullTranscript.slice(-windowSize);
+
+        const response = await fetch(link1, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                type: "chat", 
+                apiKey: apiKey,
+                systemPrompt: getConfig('livePrompt'),
+                content: liveCtx 
+            })
+        });
+
+        if (!response.ok) throw new Error("Failed to fetch suggestions");
+
+        const data = await response.json();
+        if (data.response) {
+            displaySuggestions(data.response);
+            scrollToLatest('llmResponse');
+        }
+
+    } catch (err) {
+        console.error("Manual refresh error:", err);
+        alert("Error during refresh. Check your API key and connection.");
+    } finally {
+        btn.innerText = originalText;
+        btn.disabled = false;
+    }
+};
+
+
+
+	</script>
+</body>

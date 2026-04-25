@@ -1,0 +1,1 @@
+I picked TypeScript and JavaScipt because of their ease of use in regards to HTML elements on websites. My website is deployed using Cloudflare. I based my prompt strategy off of the requirements. 

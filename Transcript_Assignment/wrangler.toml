@@ -1,0 +1,7 @@
+name = "transcript-app"
+main = "transcript.ts"
+compatibility_date = "2024-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[ai]
+binding = "AI"

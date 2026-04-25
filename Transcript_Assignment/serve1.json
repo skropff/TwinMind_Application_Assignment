@@ -1,0 +1,28 @@
+
+{
+  "headers": [
+    {
+      "source": "**/*.ts",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/javascript"
+        }
+      ]
+    }
+  ]
+}
+
+{
+  "rewrites": [
+    { "source": "transcript.ts", "destination": "/transcript.ts" }
+  ],
+  "headers": [
+    {
+      "source": "**/*.ts",
+      "headers": [
+        { "key": "Content-Type", "value": "application/javascript" }
+      ]
+    }
+  ]
+}
